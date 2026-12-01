@@ -1,0 +1,6 @@
+{
+  "public_host": "vpn.example.com",
+  "ws_path": "/replace-with-random-hex",
+  "ws_port": 8443,
+  "image": "teddysun/xray:26.3.27"
+}

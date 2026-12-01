@@ -1,68 +1,89 @@
-# Xray Manager
+# XrayManager
 
-Xray Manager is a simple command-line interactive Python script that automates the configuration and management of an Xray server running inside a Docker container. It sets up Xray with the **VLESS + REALITY + XHTTP** protocols.
+A small, interactive manager for a hardened **VLESS + WebSocket + TLS** Xray
+server that lives behind an existing **EdgeProxy** nginx on port 443.
 
-## Features
+The public endpoint looks like an ordinary HTTPS website. Xray has no published
+ports, so the only externally reachable service is EdgeProxy on 443.
 
-- **Interactive CLI**: Easily manage your Xray server using a simple terminal menu.
-- **Docker-based**: Automatically runs the `teddysun/xray` container, ensuring a clean and isolated environment.
-- **User Management**: Add, remove, and list users effortlessly.
-- **Auto-generate Links**: Automatically generates VLESS share links for your users.
-- **Key Generation**: Built-in support for generating REALITY X25519 keys and client UUIDs.
+## Why this design
 
-## Prerequisites
+- **443 only.** The port is shared with a real website and the Telegram proxy.
+  TSPU routinely burns non-standard ports; 443 is not blocked without breaking
+  the legitimate site.
+- **No published Xray ports.** The `xray-server` container is attached only to
+  the internal `proxy_net` Docker network. EdgeProxy reaches it as
+  `xray-server:8443`.
+- **Random secret path.** The WebSocket path contains no words such as `xray`,
+  `vpn` or `proxy`. Plain HTTP probes get a generic `404`, not Xray's `400`.
+- **Pinned core.** `teddysun/xray:26.3.27` is compatible with the Xray core
+  bundled in Happ 4.13; newer server builds broke data transfer for that client.
+- **Mux enabled on the client.** Eight concurrent streams improve single-stream
+  throughput on high-RTT links.
 
-- **Python 3.x**: Ensure Python is installed on your system.
-- **Docker**: Docker must be installed and running, as the script uses it to run the Xray server and generate keys.
+## Quick start
 
-## Installation
+1. Install Docker and Python 3 on the server, and make sure EdgeProxy is running.
+2. Clone this repository.
+3. Create the local settings file and fill in your real values:
 
-1. Clone or download this repository.
-2. Ensure you have Docker and Python installed.
-3. No additional Python libraries are required (only standard libraries like `subprocess`, `json`, `os`, and `sys` are used).
+   ```bash
+   cp settings.example.json settings.json
+   $EDITOR settings.json
+   ```
 
-## Usage
+4. Run the manager, add users and apply the config:
 
-Run the script using Python:
+   ```bash
+   python3 setup_xray.py
+   # 2 -> add users
+   # 4 -> validate and restart the container
+   ```
 
-```bash
-python3 setup_xray.py
-```
+5. Add the nginx location from the deployment guide and reload EdgeProxy.
+6. Import the generated `vless://` link into Happ, v2rayNG, NekoBox or another
+   VLESS-compatible client.
 
-Upon running, you will see the following interactive menu:
+**Full deployment guide: [docs/EDGEPROXY_DEPLOYMENT.md](docs/EDGEPROXY_DEPLOYMENT.md)**
+
+## Menu
+
+The interactive menu is in Russian:
 
 ```text
---- МЕНЕДЖЕР XRAY (REALITY + XHTTP) ---
-1. Показать список всех ключей (ссылок)
-2. Добавить нового пользователя
-3. Удалить пользователя
-4. Перезапустить контейнер (применить настройки)
-5. Создать с нуля (новые ключи, удаление старого)
-6. Удалить текущий контейнер
-0. Выход
+1. Show all client links
+2. Add a user
+3. Remove a user
+4. Apply config and restart the container
+5. Rebuild from scratch (new UUIDs, wipes users)
+6. Remove the container
+0. Exit
 ```
 
-### Menu Options
+Option `1` prints the primary WS/TLS links. Option `4` regenerates
+`xray_config/config.json`, runs `xray -test`, then recreates `xray-server` on
+`proxy_net` without publishing ports. Option `5` asks for a comma-separated
+list of usernames and generates fresh UUIDs.
 
-- **1. Show all keys (links)**: Displays the VLESS connection links for all registered users. These links can be directly imported into clients like v2rayN, Nekobox, v2rayNG, or Shadowrocket.
-- **2. Add a new user**: Prompts for a username, generates a new UUID, and adds the user. **Note:** You must restart the container (Option 4) for the changes to take effect.
-- **3. Delete a user**: Removes an existing user by their username.
-- **4. Restart container**: Updates the Xray `config.json` based on current user settings and restarts the Docker container to apply the changes.
-- **5. Create from scratch**: Deletes the existing container and keys, generates new REALITY keys, creates a default "Admin" user, and starts a fresh instance.
-- **6. Delete current container**: Stops and removes the running `xray-server` Docker container.
-- **0. Exit**: Closes the script.
+## Files
 
-## Default Configuration
+- `setup_xray.py` — interactive manager.
+- `settings.example.json` — template; copy it to `settings.json`.
+- `xray_config/config.json` — live server config (created on the server).
+- `xray_config/data.json` — users and UUIDs (created on the server).
 
-By default, the script uses the following network settings (these can be modified at the top of `setup_xray.py`):
+`settings.json` and `xray_config/` are intentionally gitignored: they contain
+the real hostname, the secret WebSocket path, UUIDs and server state. Never
+commit them.
 
-- **Port**: `3443`
-- **Destination (DEST)**: `ok.ru:443`
-- **SNI**: `ok.ru`
-- **XHTTP Path**: `/messages`
+## Security notes
 
-The generated configuration files and user data (`data.json`, `config.json`) are automatically saved in an `xray_config` directory located in the same directory as the script.
+- Keep only `22/tcp`, `80/tcp` and `443/tcp` open in the host firewall.
+- Do not publish the Xray port with `docker run -p`; use `--network proxy_net`.
+- Keep Postgres, Databasus and other admin services bound to `127.0.0.1`.
+- Do not expose an MTProxy or a second VPN port publicly if it is not needed.
+- Rotate the WebSocket path and UUIDs immediately if they leak.
 
 ## License
 
-This project is licensed under the terms of the included LICENSE file.
+See [LICENSE](LICENSE).

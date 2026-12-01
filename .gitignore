@@ -216,3 +216,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# XrayManager local state and secrets
+settings.json
+xray_config/
+*.bak
